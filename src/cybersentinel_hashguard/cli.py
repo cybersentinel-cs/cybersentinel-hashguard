@@ -7,8 +7,8 @@ from pathlib import Path
 
 from cybersentinel_hashguard import __version__
 from cybersentinel_hashguard.core import (
-    IntegrityError,
     SUPPORTED_ALGORITHMS,
+    IntegrityError,
     build_manifest,
     load_manifest,
     verify_manifest,
