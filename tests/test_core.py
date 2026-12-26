@@ -22,6 +22,14 @@ def test_hash_file_matches_sha256(tmp_path):
     assert size == 5
 
 
+def test_hash_file_handles_empty_files(tmp_path):
+    sample = tmp_path / "empty.txt"
+    sample.write_bytes(b"")
+    digest, size, _mtime = hash_file(sample)
+    assert digest == hashlib.sha256(b"").hexdigest()
+    assert size == 0
+
+
 @pytest.mark.parametrize("algorithm", ["sha256", "sha512", "blake2b"])
 def test_build_manifest_supports_algorithms(tmp_path, algorithm):
     sample = tmp_path / "sample.txt"
@@ -204,7 +212,8 @@ def test_hash_file_detects_change_during_read(monkeypatch, tmp_path):
             chunk = self.handle.read(size)
             if chunk and not self.mutated:
                 self.mutated = True
-                sample.write_text("content changed during hash")
+                with original_open(sample, "wb") as writer:
+                    writer.write(b"content changed during hash")
             return chunk
 
     def open_with_mutation(path, *args, **kwargs):
