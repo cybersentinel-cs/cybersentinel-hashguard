@@ -244,10 +244,22 @@ def test_write_manifest_cleans_temporary_file_on_replace_error(monkeypatch, tmp_
         [],
         {"schema_version": 1, "algorithm": "sha256", "files": "not-a-list"},
         {"schema_version": 1, "algorithm": "sha256", "files": [["not", "a", "record"]]},
-        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "", "hash": "a", "size_bytes": 1}]},
-        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "a", "hash": "", "size_bytes": 1}]},
-        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "a", "hash": "a", "size_bytes": True}]},
-        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "folder\\\\file", "hash": "a", "size_bytes": 1}]},
+        {
+            "schema_version": 1, "algorithm": "sha256",
+            "files": [{"path": "", "hash": "a", "size_bytes": 1}],
+        },
+        {
+            "schema_version": 1, "algorithm": "sha256",
+            "files": [{"path": "a", "hash": "", "size_bytes": 1}],
+        },
+        {
+            "schema_version": 1, "algorithm": "sha256",
+            "files": [{"path": "a", "hash": "a", "size_bytes": True}],
+        },
+        {
+            "schema_version": 1, "algorithm": "sha256",
+            "files": [{"path": "folder\\\\file", "hash": "a", "size_bytes": 1}],
+        },
     ],
 )
 def test_load_manifest_rejects_invalid_records(tmp_path, payload):
