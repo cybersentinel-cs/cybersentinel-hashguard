@@ -5,6 +5,7 @@ import pytest
 
 from cybersentinel_hashguard.core import (
     IntegrityError,
+    _enumerate_files,
     build_manifest,
     hash_file,
     load_manifest,
@@ -143,3 +144,126 @@ def test_hash_file_rejects_symlink(tmp_path):
         pytest.skip("Symbolic links are not available.")
     with pytest.raises(IntegrityError):
         hash_file(link)
+
+
+
+def test_enumerate_files_rejects_missing_and_symlink_targets(tmp_path):
+    with pytest.raises(IntegrityError, match="does not exist"):
+        _enumerate_files(tmp_path / "missing")
+    target = tmp_path / "target.txt"
+    target.write_text("data")
+    link = tmp_path / "link.txt"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links are not available.")
+    with pytest.raises(IntegrityError, match="symbolic link"):
+        _enumerate_files(link)
+
+
+def test_enumerate_files_rejects_special_files(tmp_path):
+    import os
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO files are not supported on this platform.")
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    with pytest.raises(IntegrityError, match="regular file or directory"):
+        _enumerate_files(fifo)
+
+
+def test_hash_file_wraps_read_errors(monkeypatch, tmp_path):
+    sample = tmp_path / "sample.txt"
+    sample.write_text("content")
+
+    def fail_open(*_args, **_kwargs):
+        raise OSError("read denied")
+
+    monkeypatch.setattr(type(sample), "open", fail_open)
+    with pytest.raises(IntegrityError, match="read denied"):
+        hash_file(sample)
+
+
+def test_hash_file_detects_change_during_read(monkeypatch, tmp_path):
+    sample = tmp_path / "sample.txt"
+    sample.write_text("before")
+    original_open = type(sample).open
+
+    class MutatingReader:
+        def __init__(self, handle):
+            self.handle = handle
+            self.mutated = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            self.handle.close()
+
+        def read(self, size):
+            chunk = self.handle.read(size)
+            if chunk and not self.mutated:
+                self.mutated = True
+                sample.write_text("content changed during hash")
+            return chunk
+
+    def open_with_mutation(path, *args, **kwargs):
+        return MutatingReader(original_open(path, *args, **kwargs))
+
+    monkeypatch.setattr(type(sample), "open", open_with_mutation)
+    with pytest.raises(IntegrityError, match="changed while being hashed"):
+        hash_file(sample)
+
+
+def test_write_manifest_cleans_temporary_file_on_replace_error(monkeypatch, tmp_path):
+    import cybersentinel_hashguard.core as core
+
+    destination = tmp_path / "manifest.json"
+
+    def fail_replace(*_args):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(core.os, "replace", fail_replace)
+    with pytest.raises(IntegrityError, match="replace failed"):
+        write_manifest(destination, {"schema_version": 1})
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"schema_version": 1, "algorithm": "sha256", "files": "not-a-list"},
+        {"schema_version": 1, "algorithm": "sha256", "files": [["not", "a", "record"]]},
+        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "", "hash": "a", "size_bytes": 1}]},
+        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "a", "hash": "", "size_bytes": 1}]},
+        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "a", "hash": "a", "size_bytes": True}]},
+        {"schema_version": 1, "algorithm": "sha256", "files": [{"path": "folder\\\\file", "hash": "a", "size_bytes": 1}]},
+    ],
+)
+def test_load_manifest_rejects_invalid_records(tmp_path, payload):
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(payload))
+    with pytest.raises(IntegrityError):
+        load_manifest(path)
+
+
+def test_load_manifest_wraps_missing_and_invalid_json(tmp_path):
+    with pytest.raises(IntegrityError, match="Unable to read manifest"):
+        load_manifest(tmp_path / "missing.json")
+    invalid = tmp_path / "invalid.json"
+    invalid.write_text("{broken")
+    with pytest.raises(IntegrityError, match="Unable to read manifest"):
+        load_manifest(invalid)
+
+
+def test_verify_rejects_missing_target(tmp_path):
+    with pytest.raises(IntegrityError, match="Invalid target"):
+        verify_manifest(tmp_path / "missing", {"algorithm": "sha256", "files": []})
+
+
+def test_build_empty_directory_manifest(tmp_path):
+    root = tmp_path / "empty"
+    root.mkdir()
+    manifest = build_manifest(root)
+    assert manifest["files"] == []
