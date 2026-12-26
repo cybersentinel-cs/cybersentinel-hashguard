@@ -1,0 +1,212 @@
+"""File hashing, manifest creation, and integrity verification."""
+
+import hashlib
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+SUPPORTED_ALGORITHMS = ("sha256", "sha512", "blake2b")
+_CHUNK_SIZE = 1024 * 1024
+
+
+class IntegrityError(ValueError):
+    """Raised when an integrity operation cannot be completed safely."""
+
+
+def _validate_algorithm(algorithm: str) -> None:
+    if algorithm not in SUPPORTED_ALGORITHMS:
+        raise IntegrityError(
+            f"Unsupported algorithm: {algorithm}. "
+            f"Choose one of: {', '.join(SUPPORTED_ALGORITHMS)}."
+        )
+
+
+def _enumerate_files(target: Path, exclude_path: Path | None = None) -> list[Path]:
+    if target.is_symlink():
+        raise IntegrityError("The target itself cannot be a symbolic link.")
+    if not target.exists():
+        raise IntegrityError(f"Target does not exist: {target}")
+    if target.is_file():
+        candidates = [target]
+    elif target.is_dir():
+        candidates = []
+        for item in target.rglob("*"):
+            if item.is_symlink():
+                continue
+            if item.is_file():
+                candidates.append(item)
+    else:
+        raise IntegrityError("Target must be a regular file or directory.")
+
+    excluded = exclude_path.resolve(strict=False) if exclude_path else None
+    files = [
+        item for item in candidates
+        if excluded is None or item.resolve(strict=False) != excluded
+    ]
+    return sorted(files, key=lambda item: item.as_posix())
+
+
+def _relative_path(target: Path, item: Path) -> str:
+    if target.is_file():
+        return item.name
+    return item.relative_to(target).as_posix()
+
+
+def hash_file(path: Path, algorithm: str = "sha256") -> tuple[str, int, int]:
+    """Hash a regular file and reject changes observed during the read."""
+    _validate_algorithm(algorithm)
+    if path.is_symlink() or not path.is_file():
+        raise IntegrityError(f"Not a regular file: {path}")
+    try:
+        before = path.stat()
+        digest = hashlib.new(algorithm)
+        with path.open("rb") as handle:
+            while chunk := handle.read(_CHUNK_SIZE):
+                digest.update(chunk)
+        after = path.stat()
+    except OSError as exc:
+        raise IntegrityError(f"Unable to read {path}: {exc}") from exc
+
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        raise IntegrityError(f"File changed while being hashed: {path}")
+    return digest.hexdigest(), after.st_size, after.st_mtime_ns
+
+
+def build_manifest(
+    target_value: str | Path,
+    algorithm: str = "sha256",
+    exclude_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic baseline for one file or a directory tree."""
+    _validate_algorithm(algorithm)
+    target = Path(target_value)
+    if not target.exists() or target.is_symlink():
+        raise IntegrityError(f"Invalid target: {target}")
+    target = target.resolve()
+    exclude = Path(exclude_path).resolve(strict=False) if exclude_path else None
+    if target.is_file() and exclude == target:
+        raise IntegrityError("The manifest path cannot overwrite the target file.")
+
+    files = _enumerate_files(target, exclude)
+    records = []
+    for item in files:
+        digest, size, mtime_ns = hash_file(item, algorithm)
+        records.append({
+            "path": _relative_path(target, item),
+            "size_bytes": size,
+            "mtime_ns": mtime_ns,
+            "hash": digest,
+        })
+    return {
+        "schema_version": 1,
+        "tool": "CyberSentinel HashGuard",
+        "algorithm": algorithm,
+        "target_name": target.name,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "files": records,
+    }
+
+
+def write_manifest(path_value: str | Path, manifest: dict[str, Any]) -> None:
+    """Write a manifest atomically in the destination directory."""
+    path = Path(path_value)
+    parent = path.parent
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        temporary_name = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=parent, prefix=f".{path.name}.",
+                suffix=".tmp", delete=False
+            ) as handle:
+                temporary_name = handle.name
+                json.dump(manifest, handle, indent=2, ensure_ascii=False)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, path)
+        finally:
+            if temporary_name and os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+    except OSError as exc:
+        raise IntegrityError(f"Unable to write manifest {path}: {exc}") from exc
+
+
+def load_manifest(path_value: str | Path) -> dict[str, Any]:
+    """Load and validate a HashGuard manifest."""
+    path = Path(path_value)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise IntegrityError(f"Unable to read manifest {path}: {exc}") from exc
+
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise IntegrityError("Unsupported or invalid manifest schema.")
+    _validate_algorithm(data.get("algorithm"))
+    records = data.get("files")
+    if not isinstance(records, list):
+        raise IntegrityError("Manifest files must be a list.")
+
+    seen: set[str] = set()
+    for record in records:
+        if not isinstance(record, dict):
+            raise IntegrityError("Manifest contains an invalid file record.")
+        relative = record.get("path")
+        digest = record.get("hash")
+        size = record.get("size_bytes")
+        if not isinstance(relative, str) or not relative:
+            raise IntegrityError("Manifest contains an invalid file path.")
+        parsed = PurePosixPath(relative)
+        if parsed.is_absolute() or ".." in parsed.parts or "\\" in relative:
+            raise IntegrityError(f"Unsafe manifest path: {relative}")
+        if relative in seen:
+            raise IntegrityError(f"Duplicate manifest path: {relative}")
+        seen.add(relative)
+        if not isinstance(digest, str) or not digest:
+            raise IntegrityError(f"Invalid hash for manifest path: {relative}")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise IntegrityError(f"Invalid size for manifest path: {relative}")
+    return data
+
+
+def verify_manifest(
+    target_value: str | Path,
+    manifest: dict[str, Any],
+    exclude_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compare a target tree against a previously loaded manifest."""
+    algorithm = manifest["algorithm"]
+    _validate_algorithm(algorithm)
+    target = Path(target_value)
+    if not target.exists() or target.is_symlink():
+        raise IntegrityError(f"Invalid target: {target}")
+    target = target.resolve()
+    current_files = _enumerate_files(
+        target, Path(exclude_path).resolve(strict=False) if exclude_path else None
+    )
+    current: dict[str, dict[str, Any]] = {}
+    for item in current_files:
+        digest, size, mtime_ns = hash_file(item, algorithm)
+        relative = _relative_path(target, item)
+        current[relative] = {"hash": digest, "size_bytes": size, "mtime_ns": mtime_ns}
+
+    expected = {record["path"]: record for record in manifest["files"]}
+    added = sorted(set(current) - set(expected))
+    deleted = sorted(set(expected) - set(current))
+    modified = sorted(
+        path for path in set(current) & set(expected)
+        if current[path]["hash"] != expected[path]["hash"]
+        or current[path]["size_bytes"] != expected[path]["size_bytes"]
+    )
+    return {
+        "status": "clean" if not (added or deleted or modified) else "changed",
+        "target": str(target),
+        "algorithm": algorithm,
+        "checked_files": len(current),
+        "added": added,
+        "deleted": deleted,
+        "modified": modified,
+    }
