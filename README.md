@@ -1,0 +1,65 @@
+# CyberSentinel HashGuard
+
+**CyberSentinel HashGuard** creates file-integrity baselines and verifies files against them.
+
+## Features
+
+- SHA-256, SHA-512, and BLAKE2b hashing.
+- Single-file and recursive directory baselines.
+- Deterministic manifests with relative paths, sizes, and hashes.
+- Detection of modified, added, and deleted files.
+- Symlinks are skipped rather than followed.
+- Atomic manifest writes.
+- JSON output and a command-line interface.
+
+## Installation
+
+```bash
+python -m pip install .
+```
+
+For development:
+
+```bash
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+```
+
+## Usage
+
+Create a baseline:
+
+```bash
+cs-hashguard create ./evidence --manifest evidence-baseline.json
+```
+
+Verify it later:
+
+```bash
+cs-hashguard verify ./evidence --manifest evidence-baseline.json
+```
+
+Choose another algorithm:
+
+```bash
+cs-hashguard create ./important-files --manifest baseline.json --algorithm sha512
+```
+
+## Important limitations
+
+- A manifest is not digitally signed. Protect it separately from the files being monitored.
+- Hashes establish whether bytes changed; they do not prove that a file is safe or malicious.
+- File permissions, ownership, alternate data streams, and extended attributes are not included.
+- Symlinks are skipped and are not part of the baseline.
+- Files changing while being hashed cause the operation to fail rather than silently create an unreliable baseline.
+
+Use HashGuard on files and directories you are authorized to inspect. Store baseline manifests in a protected location.
+
+## Project status
+
+Version 0.1.0 — Alpha.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
