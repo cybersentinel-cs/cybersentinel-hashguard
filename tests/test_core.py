@@ -357,3 +357,20 @@ def test_metadata_changes_are_optional_during_verification(tmp_path):
     assert result["status"] == "changed"
     assert result["metadata_changed"] == ["note.txt"]
     assert result["metadata_checked"] is True
+
+
+def test_baseline_and_verification_use_common_report_envelope(tmp_path):
+    target = tmp_path / "evidence"
+    target.mkdir()
+    (target / "sample.txt").write_text("evidence")
+    manifest = build_manifest(target)
+    assert manifest["report_schema_version"] == "1.0"
+    assert manifest["report_type"] == "integrity_baseline"
+    assert manifest["tool"] == "CyberSentinel HashGuard"
+    assert manifest["generated_at"]
+
+    result = verify_manifest(target, manifest)
+    assert result["report_schema_version"] == "1.0"
+    assert result["report_type"] == "integrity_verification"
+    assert result["tool"] == "CyberSentinel HashGuard"
+    assert result["generated_at"]
