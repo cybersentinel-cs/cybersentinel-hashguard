@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 
 import pytest
 
@@ -339,3 +340,20 @@ def test_legacy_manifest_without_exclusions_remains_compatible(tmp_path):
     manifest = build_manifest(root)
     manifest.pop("exclude_patterns")
     assert verify_manifest(root, manifest)["status"] == "clean"
+
+
+def test_metadata_changes_are_optional_during_verification(tmp_path):
+    target = tmp_path / "evidence"
+    target.mkdir()
+    sample = target / "note.txt"
+    sample.write_text("unchanged bytes")
+    manifest = build_manifest(target)
+
+    stat = sample.stat()
+    os.utime(sample, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+
+    assert verify_manifest(target, manifest)["status"] == "clean"
+    result = verify_manifest(target, manifest, check_metadata=True)
+    assert result["status"] == "changed"
+    assert result["metadata_changed"] == ["note.txt"]
+    assert result["metadata_checked"] is True
