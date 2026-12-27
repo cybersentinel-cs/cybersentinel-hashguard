@@ -30,6 +30,13 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--algorithm", choices=SUPPORTED_ALGORITHMS, default="sha256", help="Hash algorithm."
     )
+    create.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Exclude matching relative paths (repeatable; stored in the manifest).",
+    )
 
     verify = commands.add_parser("verify", help="Verify a target against a baseline.")
     verify.add_argument("target", type=Path, help="File or directory to verify.")
@@ -43,7 +50,10 @@ def main() -> int:
     try:
         if args.command == "create":
             manifest = build_manifest(
-                args.target, algorithm=args.algorithm, exclude_path=args.manifest
+                args.target,
+                algorithm=args.algorithm,
+                exclude_path=args.manifest,
+                exclude_patterns=args.exclude,
             )
             write_manifest(args.manifest, manifest)
             result = {
