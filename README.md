@@ -8,6 +8,7 @@
 - Single-file and recursive directory baselines.
 - Deterministic manifests with relative paths, sizes, and hashes.
 - Detection of modified, added, and deleted files.
+- Optional modification-time verification with `--check-metadata`.
 - Symlinks are skipped rather than followed.
 - Atomic manifest writes.
 - Repeatable glob-based exclusions stored in the baseline and reused during verification.
@@ -35,11 +36,19 @@ Create a baseline:
 cs-hashguard create ./evidence --manifest evidence-baseline.json
 ```
 
-Verify it later:
+Verify file contents later:
 
 ```bash
 cs-hashguard verify ./evidence --manifest evidence-baseline.json
 ```
+
+Also compare recorded modification timestamps:
+
+```bash
+cs-hashguard verify ./evidence --manifest evidence-baseline.json --check-metadata
+```
+
+Metadata checking is optional because timestamps can legitimately change when files are copied, restored, or extracted.
 
 Exclude generated or irrelevant files from a baseline (patterns are saved in the manifest and automatically reused during verification):
 
