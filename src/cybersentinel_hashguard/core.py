@@ -130,12 +130,17 @@ def build_manifest(
             "mtime_ns": mtime_ns,
             "hash": digest,
         })
+    generated_at = datetime.now(timezone.utc).isoformat()
     return {
         "schema_version": 1,
+        "report_schema_version": "1.0",
+        "report_type": "integrity_baseline",
         "tool": "CyberSentinel HashGuard",
+        "version": "0.1.0",
+        "generated_at": generated_at,
         "algorithm": algorithm,
         "target_name": target.name,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": generated_at,
         "exclude_patterns": patterns,
         "files": records,
     }
@@ -246,6 +251,11 @@ def verify_manifest(
     )
     changed = added or deleted or modified or metadata_changed
     return {
+        "report_schema_version": "1.0",
+        "report_type": "integrity_verification",
+        "tool": "CyberSentinel HashGuard",
+        "version": "0.1.0",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "status": "clean" if not changed else "changed",
         "target": str(target),
         "algorithm": algorithm,
