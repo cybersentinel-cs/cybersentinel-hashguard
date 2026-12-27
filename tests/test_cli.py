@@ -69,3 +69,31 @@ def test_cli_module_entrypoint(monkeypatch):
     with pytest.raises(SystemExit) as exc_info:
         runpy.run_module("cybersentinel_hashguard.__main__", run_name="__main__")
     assert exc_info.value.code == 4
+
+
+
+def test_cli_create_persists_exclude_patterns(monkeypatch, tmp_path, capsys):
+    target = tmp_path / "evidence"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep")
+    (target / "skip.log").write_text("skip")
+    manifest = tmp_path / "baseline.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "cs-hashguard", "create", str(target), "--manifest", str(manifest),
+            "--exclude", "*.log",
+        ],
+    )
+    assert main() == 0
+    capsys.readouterr()
+    stored = json.loads(manifest.read_text(encoding="utf-8"))
+    assert stored["exclude_patterns"] == ["*.log"]
+
+    (target / "later.log").write_text("also skipped")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["cs-hashguard", "verify", str(target), "--manifest", str(manifest)],
+    )
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "clean"
