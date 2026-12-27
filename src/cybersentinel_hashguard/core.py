@@ -211,6 +211,7 @@ def verify_manifest(
     target_value: str | Path,
     manifest: dict[str, Any],
     exclude_path: str | Path | None = None,
+    check_metadata: bool = False,
 ) -> dict[str, Any]:
     """Compare a target tree against a previously loaded manifest."""
     algorithm = manifest["algorithm"]
@@ -238,12 +239,20 @@ def verify_manifest(
         if current[path]["hash"] != expected[path]["hash"]
         or current[path]["size_bytes"] != expected[path]["size_bytes"]
     )
+    metadata_changed = sorted(
+        path for path in set(current) & set(expected)
+        if check_metadata
+        and current[path]["mtime_ns"] != expected[path].get("mtime_ns")
+    )
+    changed = added or deleted or modified or metadata_changed
     return {
-        "status": "clean" if not (added or deleted or modified) else "changed",
+        "status": "clean" if not changed else "changed",
         "target": str(target),
         "algorithm": algorithm,
         "checked_files": len(current),
         "added": added,
         "deleted": deleted,
         "modified": modified,
+        "metadata_changed": metadata_changed,
+        "metadata_checked": check_metadata,
     }
