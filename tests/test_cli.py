@@ -97,3 +97,33 @@ def test_cli_create_persists_exclude_patterns(monkeypatch, tmp_path, capsys):
     )
     assert main() == 0
     assert json.loads(capsys.readouterr().out)["status"] == "clean"
+
+
+def test_cli_can_check_recorded_file_metadata(monkeypatch, tmp_path, capsys):
+    import os
+
+    target = tmp_path / "evidence"
+    target.mkdir()
+    sample = target / "note.txt"
+    sample.write_text("same bytes")
+    manifest = tmp_path / "baseline.json"
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["cs-hashguard", "create", str(target), "--manifest", str(manifest)],
+    )
+    assert main() == 0
+    capsys.readouterr()
+
+    stat = sample.stat()
+    os.utime(sample, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "cs-hashguard", "verify", str(target), "--manifest", str(manifest),
+            "--check-metadata",
+        ],
+    )
+    assert main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["metadata_changed"] == ["note.txt"]
