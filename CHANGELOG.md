@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Optional modification-time verification to detect metadata-only changes without changing the default content-integrity behavior.
 - Repeatable glob-based file exclusions stored in manifests and automatically reused during verification.
 - Validation for unsafe exclusion patterns and compatibility with existing manifests that omit exclusions.
 
