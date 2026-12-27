@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Repeatable glob-based file exclusions stored in manifests and automatically reused during verification.
+- Validation for unsafe exclusion patterns and compatibility with existing manifests that omit exclusions.
+
 All notable changes to CyberSentinel HashGuard are documented here.
 
 ## [0.1.0] - 2026-12-26
