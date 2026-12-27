@@ -41,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="Verify a target against a baseline.")
     verify.add_argument("target", type=Path, help="File or directory to verify.")
     verify.add_argument("--manifest", type=Path, required=True, help="Existing manifest path.")
+    verify.add_argument(
+        "--check-metadata",
+        action="store_true",
+        help="Also compare recorded modification timestamps (may differ after copying files).",
+    )
     return parser
 
 
@@ -66,7 +71,10 @@ def main() -> int:
         else:
             manifest = load_manifest(args.manifest)
             result = verify_manifest(
-                args.target, manifest, exclude_path=args.manifest
+                args.target,
+                manifest,
+                exclude_path=args.manifest,
+                check_metadata=args.check_metadata,
             )
             exit_code = 0 if result["status"] == "clean" else 1
     except IntegrityError as exc:
