@@ -1,5 +1,6 @@
 """File hashing, manifest creation, and integrity verification."""
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -24,7 +25,32 @@ def _validate_algorithm(algorithm: str) -> None:
         )
 
 
-def _enumerate_files(target: Path, exclude_path: Path | None = None) -> list[Path]:
+def _validate_exclude_patterns(patterns: list[str] | None) -> list[str]:
+    normalized = []
+    for pattern in patterns or []:
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise IntegrityError("Exclude patterns must be non-empty strings.")
+        candidate = pattern.strip()
+        parsed = PurePosixPath(candidate)
+        if parsed.is_absolute() or ".." in parsed.parts or "\\" in candidate:
+            raise IntegrityError(f"Unsafe exclude pattern: {candidate}")
+        normalized.append(candidate)
+    return sorted(set(normalized))
+
+
+def _is_excluded(relative_path: str, patterns: list[str]) -> bool:
+    return any(
+        fnmatch.fnmatchcase(relative_path, pattern)
+        or PurePosixPath(relative_path).match(pattern)
+        for pattern in patterns
+    )
+
+
+def _enumerate_files(
+    target: Path,
+    exclude_path: Path | None = None,
+    exclude_patterns: list[str] | None = None,
+) -> list[Path]:
     if target.is_symlink():
         raise IntegrityError("The target itself cannot be a symbolic link.")
     if not target.exists():
@@ -42,9 +68,11 @@ def _enumerate_files(target: Path, exclude_path: Path | None = None) -> list[Pat
         raise IntegrityError("Target must be a regular file or directory.")
 
     excluded = exclude_path.resolve(strict=False) if exclude_path else None
+    patterns = _validate_exclude_patterns(exclude_patterns)
     files = [
         item for item in candidates
-        if excluded is None or item.resolve(strict=False) != excluded
+        if (excluded is None or item.resolve(strict=False) != excluded)
+        and not _is_excluded(_relative_path(target, item), patterns)
     ]
     return sorted(files, key=lambda item: item.as_posix())
 
@@ -79,6 +107,7 @@ def build_manifest(
     target_value: str | Path,
     algorithm: str = "sha256",
     exclude_path: str | Path | None = None,
+    exclude_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build a deterministic baseline for one file or a directory tree."""
     _validate_algorithm(algorithm)
@@ -90,7 +119,8 @@ def build_manifest(
     if target.is_file() and exclude == target:
         raise IntegrityError("The manifest path cannot overwrite the target file.")
 
-    files = _enumerate_files(target, exclude)
+    patterns = _validate_exclude_patterns(exclude_patterns)
+    files = _enumerate_files(target, exclude, patterns)
     records = []
     for item in files:
         digest, size, mtime_ns = hash_file(item, algorithm)
@@ -106,6 +136,7 @@ def build_manifest(
         "algorithm": algorithm,
         "target_name": target.name,
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "exclude_patterns": patterns,
         "files": records,
     }
 
@@ -149,6 +180,10 @@ def load_manifest(path_value: str | Path) -> dict[str, Any]:
     records = data.get("files")
     if not isinstance(records, list):
         raise IntegrityError("Manifest files must be a list.")
+    patterns = data.get("exclude_patterns", [])
+    if not isinstance(patterns, list):
+        raise IntegrityError("Manifest exclude_patterns must be a list.")
+    _validate_exclude_patterns(patterns)
 
     seen: set[str] = set()
     for record in records:
@@ -185,7 +220,9 @@ def verify_manifest(
         raise IntegrityError(f"Invalid target: {target}")
     target = target.resolve()
     current_files = _enumerate_files(
-        target, Path(exclude_path).resolve(strict=False) if exclude_path else None
+        target,
+        Path(exclude_path).resolve(strict=False) if exclude_path else None,
+        _validate_exclude_patterns(manifest.get("exclude_patterns", [])),
     )
     current: dict[str, dict[str, Any]] = {}
     for item in current_files:
