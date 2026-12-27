@@ -288,3 +288,54 @@ def test_build_empty_directory_manifest(tmp_path):
     root.mkdir()
     manifest = build_manifest(root)
     assert manifest["files"] == []
+
+
+
+def test_exclude_glob_patterns_are_recorded_and_applied_during_verification(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "main.py").write_text("print('safe')")
+    (root / "debug.log").write_text("debug")
+    cache = root / "build"
+    cache.mkdir()
+    (cache / "artifact.tmp").write_text("temporary")
+    manifest = build_manifest(
+        root,
+        exclude_patterns=["*.log", "build/**"],
+    )
+    assert [item["path"] for item in manifest["files"]] == ["main.py"]
+    assert manifest["exclude_patterns"] == ["*.log", "build/**"]
+
+    (root / "new.log").write_text("ignored")
+    result = verify_manifest(root, manifest)
+    assert result["status"] == "clean"
+
+
+@pytest.mark.parametrize("pattern", ["", "../*.log", "/etc/*", "folder\\\\secret"])
+def test_reject_unsafe_exclude_patterns(tmp_path, pattern):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "file.txt").write_text("content")
+    with pytest.raises(IntegrityError, match="Exclude patterns|Unsafe"):
+        build_manifest(root, exclude_patterns=[pattern])
+
+
+def test_load_manifest_rejects_invalid_exclude_pattern_schema(tmp_path):
+    path = tmp_path / "bad-exclusions.json"
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "algorithm": "sha256",
+        "exclude_patterns": "../*.log",
+        "files": [],
+    }))
+    with pytest.raises(IntegrityError, match="exclude_patterns"):
+        load_manifest(path)
+
+
+def test_legacy_manifest_without_exclusions_remains_compatible(tmp_path):
+    root = tmp_path / "data"
+    root.mkdir()
+    (root / "file.txt").write_text("content")
+    manifest = build_manifest(root)
+    manifest.pop("exclude_patterns")
+    assert verify_manifest(root, manifest)["status"] == "clean"
