@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+from cybersentinel_hashguard.core import build_manifest
+
 from cybersentinel_hashguard.cli import main
 
 
@@ -162,8 +164,11 @@ def test_cli_exports_verification_findings_and_reuses_case_id(monkeypatch, tmp_p
     sample.write_text("before")
     manifest = tmp_path / "baseline.json"
     monkeypatch.setattr(
-        "sys.argv", ["cs-hashguard", "create", str(target), "--manifest", str(manifest),
-                     "--case-id", "CASE-002", "--integration-output", str(tmp_path / "created.json")],
+        "sys.argv",
+        [
+            "cs-hashguard", "create", str(target), "--manifest", str(manifest),
+            "--case-id", "CASE-002", "--integration-output", str(tmp_path / "created.json"),
+        ],
     )
     assert main() == 0
     capsys.readouterr()
@@ -187,8 +192,11 @@ def test_cli_requires_integration_output_for_case_id(monkeypatch, tmp_path, caps
     target = tmp_path / "evidence"
     target.mkdir()
     monkeypatch.setattr(
-        "sys.argv", ["cs-hashguard", "create", str(target), "--manifest", str(tmp_path / "base.json"),
-                     "--case-id", "CASE-003"],
+        "sys.argv",
+        [
+            "cs-hashguard", "create", str(target), "--manifest", str(tmp_path / "base.json"),
+            "--case-id", "CASE-003",
+        ],
     )
     assert main() == 2
     assert "--case-id requires --integration-output" in capsys.readouterr().err
@@ -198,8 +206,11 @@ def test_cli_rejects_integration_output_inside_target(monkeypatch, tmp_path, cap
     target = tmp_path / "evidence"
     target.mkdir()
     monkeypatch.setattr(
-        "sys.argv", ["cs-hashguard", "create", str(target), "--manifest", str(tmp_path / "base.json"),
-                     "--integration-output", str(target / "report.json")],
+        "sys.argv",
+        [
+            "cs-hashguard", "create", str(target), "--manifest", str(tmp_path / "base.json"),
+            "--integration-output", str(target / "report.json"),
+        ],
     )
     assert main() == 2
     assert "outside the target" in capsys.readouterr().err
