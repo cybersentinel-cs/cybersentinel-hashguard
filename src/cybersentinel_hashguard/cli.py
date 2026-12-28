@@ -8,6 +8,7 @@ from pathlib import Path
 from cybersentinel_hashguard import __version__
 from cybersentinel_hashguard.core import (
     SUPPORTED_ALGORITHMS,
+    to_integration_report,
     IntegrityError,
     build_manifest,
     load_manifest,
@@ -30,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--algorithm", choices=SUPPORTED_ALGORITHMS, default="sha256", help="Hash algorithm."
     )
+    create.add_argument("--integration-output", type=Path, help="Optional normalized integration report path.")
+    create.add_argument("--case-id", help="Optional case identifier for integration exports.")
     create.add_argument(
         "--exclude",
         action="append",
@@ -41,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify = commands.add_parser("verify", help="Verify a target against a baseline.")
     verify.add_argument("target", type=Path, help="File or directory to verify.")
     verify.add_argument("--manifest", type=Path, required=True, help="Existing manifest path.")
+    verify.add_argument("--integration-output", type=Path, help="Optional normalized integration report path.")
+    verify.add_argument("--case-id", help="Optional case identifier for integration exports.")
     verify.add_argument(
         "--check-metadata",
         action="store_true",
@@ -53,6 +58,15 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     try:
+        if args.case_id and not args.integration_output:
+            raise IntegrityError("--case-id requires --integration-output.")
+        if args.integration_output:
+            target_path = args.target.resolve()
+            output_path = args.integration_output.resolve()
+            if output_path == target_path or (target_path.is_dir() and target_path in output_path.parents):
+                raise IntegrityError("Integration output must be outside the target being monitored.")
+            if args.command == "create" and output_path == args.manifest.resolve():
+                raise IntegrityError("Integration output and baseline manifest must use different paths.")
         if args.command == "create":
             manifest = build_manifest(
                 args.target,
@@ -60,6 +74,8 @@ def main() -> int:
                 exclude_path=args.manifest,
                 exclude_patterns=args.exclude,
             )
+            if args.case_id:
+                manifest["case_id"] = args.case_id
             write_manifest(args.manifest, manifest)
             result = {
                 "status": "created",
@@ -67,6 +83,9 @@ def main() -> int:
                 "algorithm": args.algorithm,
                 "files": len(manifest["files"]),
             }
+            if args.integration_output:
+                integration = to_integration_report(manifest, case_id=args.case_id)
+                write_manifest(args.integration_output, integration)
             exit_code = 0
         else:
             manifest = load_manifest(args.manifest)
@@ -76,6 +95,11 @@ def main() -> int:
                 exclude_path=args.manifest,
                 check_metadata=args.check_metadata,
             )
+            if args.integration_output:
+                integration = to_integration_report(
+                    result, case_id=args.case_id or manifest.get("case_id"), baseline=manifest
+                )
+                write_manifest(args.integration_output, integration)
             exit_code = 0 if result["status"] == "clean" else 1
     except IntegrityError as exc:
         print(f"Error: {exc}", file=sys.stderr)
