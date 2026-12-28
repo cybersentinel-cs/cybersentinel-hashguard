@@ -2,9 +2,8 @@ import json
 
 import pytest
 
-from cybersentinel_hashguard.core import build_manifest
-
 from cybersentinel_hashguard.cli import main
+from cybersentinel_hashguard.core import build_manifest
 
 
 def test_cli_create_and_verify(monkeypatch, tmp_path, capsys):
