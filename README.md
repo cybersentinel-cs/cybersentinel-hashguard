@@ -12,7 +12,7 @@
 - Symlinks are skipped rather than followed.
 - Atomic manifest writes.
 - Repeatable glob-based exclusions stored in the baseline and reused during verification.
-- JSON output and a command-line interface.
+- JSON output and a command-line interface.\n- Optional normalized CyberSentinel integration reports for baselines and verification results.
 
 ## Installation
 
@@ -81,3 +81,24 @@ Version 0.1.0 — Alpha.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## Suite integration
+
+HashGuard can export an opt-in report using the CyberSentinel Integration Report schema v1.0. Native baseline and verification JSON output remains unchanged.
+
+Create a baseline and an integration report:
+
+```bash
+cs-hashguard create ./evidence --manifest evidence-baseline.json --integration-output case-baseline.json --case-id CASE-2026-001
+```
+
+Verify later and reuse the case identifier stored in the baseline:
+
+```bash
+cs-hashguard verify ./evidence --manifest evidence-baseline.json --integration-output case-verification.json
+```
+
+Use `--case-id` with verification to explicitly override the stored identifier. Integration output must be stored outside the monitored target. The normalized baseline lists relative artifact references and includes a SHA-256 value only when SHA-256 was the selected algorithm. Verification differences are represented as findings with severity `unknown`; HashGuard does not infer maliciousness or operational severity from an integrity change alone.
+
+The shared contract and JSON Schema are maintained in the [CyberSentinel LogHunter integration architecture](https://github.com/cybersentinel-cs/cybersentinel-loghunter/blob/main/docs/INTEGRATION_ARCHITECTURE.md).
