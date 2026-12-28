@@ -266,3 +266,88 @@ def verify_manifest(
         "metadata_changed": metadata_changed,
         "metadata_checked": check_metadata,
     }
+
+
+
+def to_integration_report(
+    native_report: dict[str, Any],
+    case_id: str | None = None,
+    baseline: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Normalize a native baseline or verification result for suite integration."""
+    report_type = native_report.get("report_type")
+    generated_at = native_report.get("generated_at")
+    common: dict[str, Any] = {
+        "schema_version": "1.0",
+        "report_type": report_type,
+        "tool": "CyberSentinel HashGuard",
+        "tool_version": native_report.get("version", "0.1.0"),
+        "generated_at": generated_at,
+        "summary": {},
+        "findings": [],
+        "artifacts": [],
+        "data": native_report,
+    }
+    selected_case_id = case_id or native_report.get("case_id")
+    if selected_case_id:
+        common["case_id"] = selected_case_id
+
+    if report_type == "integrity_baseline":
+        records = native_report.get("files", [])
+        common["summary"] = {
+            "status": "baseline_created",
+            "files": len(records),
+            "algorithm": native_report.get("algorithm"),
+        }
+        for record in records:
+            artifact: dict[str, Any] = {
+                "reference": record["path"],
+                "role": "evidence",
+                "size_bytes": record["size_bytes"],
+            }
+            if native_report.get("algorithm") == "sha256":
+                artifact["sha256"] = record["hash"]
+            common["artifacts"].append(artifact)
+        common["provenance"] = {
+            "operation": "baseline_creation",
+            "algorithm": native_report.get("algorithm"),
+            "target_name": native_report.get("target_name"),
+        }
+        return common
+
+    if report_type != "integrity_verification":
+        raise IntegrityError("Unsupported native report type for integration export.")
+
+    categories = ("added", "deleted", "modified", "metadata_changed")
+    counts = {category: len(native_report.get(category, [])) for category in categories}
+    common["summary"] = {
+        "status": native_report.get("status"),
+        "checked_files": native_report.get("checked_files", 0),
+        **counts,
+    }
+    descriptions = {
+        "added": "A file is present in the current target but absent from the baseline.",
+        "deleted": "A file recorded in the baseline is absent from the current target.",
+        "modified": "A file's content hash or size differs from the baseline.",
+        "metadata_changed": "A recorded modification timestamp differs from the baseline.",
+    }
+    for category in categories:
+        for path in native_report.get(category, []):
+            common["findings"].append({
+                "rule_id": f"integrity.file_{category}",
+                "title": f"File {category.replace('_', ' ')}",
+                "description": f"{descriptions[category]} Path: {path}",
+                "severity": "unknown",
+                "evidence_refs": [path],
+            })
+    common["provenance"] = {
+        "operation": "integrity_verification",
+        "algorithm": native_report.get("algorithm"),
+        "metadata_checked": native_report.get("metadata_checked", False),
+    }
+    if baseline:
+        common["data"]["baseline"] = {
+            "target_name": baseline.get("target_name"),
+            "created_at": baseline.get("created_at"),
+        }
+    return common
