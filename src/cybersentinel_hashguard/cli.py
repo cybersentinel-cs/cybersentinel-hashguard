@@ -65,7 +65,7 @@ def main() -> int:
             output_path = args.integration_output.resolve()
             if output_path == target_path or (target_path.is_dir() and target_path in output_path.parents):
                 raise IntegrityError("Integration output must be outside the target being monitored.")
-            if args.command == "create" and output_path == args.manifest.resolve():
+            if output_path == args.manifest.resolve():
                 raise IntegrityError("Integration output and baseline manifest must use different paths.")
         if args.command == "create":
             manifest = build_manifest(
